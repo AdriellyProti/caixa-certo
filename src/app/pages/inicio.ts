@@ -143,7 +143,7 @@ export class Inicio implements OnInit {
     this.pinService.carregar().catch((e) => console.error('Erro ao consultar o PIN:', e));
   }
 
-  // Olhinho: se já digitou o PIN (ou não tem PIN), mostra direto; senão, pede o PIN
+  // Olhinho: sem PIN cadastrado mostra direto; com PIN, pede toda vez
   async alternarSaldo() {
     if (this.saldoVisivel()) {
       this.saldoVisivel.set(false);
@@ -154,7 +154,7 @@ export class Inicio implements OnInit {
     } catch {
       // Sem conseguir consultar, pede o PIN por segurança
     }
-    if (this.pinService.estaLiberado()) {
+    if (this.pinService.semPin()) {
       this.saldoVisivel.set(true);
     } else {
       this.erroPin.set('');
@@ -165,7 +165,7 @@ export class Inicio implements OnInit {
   async confirmarPin() {
     this.erroPin.set('');
     try {
-      if (await this.pinService.desbloquear(this.pin)) {
+      if (await this.pinService.verificar(this.pin)) {
         this.pedindoPin.set(false);
         this.saldoVisivel.set(true);
       } else {

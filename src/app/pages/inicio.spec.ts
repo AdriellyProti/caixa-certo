@@ -8,16 +8,14 @@ import { CadastrosService } from '../services/cadastros.service';
 import { PinService } from '../services/pin.service';
 
 describe('Inicio: saldo de hoje escondido com o olhinho', () => {
-  let liberado: boolean;
 
   async function abrir() {
-    liberado = false;
     const pinFalso = {
       temPin: signal<boolean | null>(true),
       carregar: async () => true,
-      estaLiberado: () => liberado,
-      desbloquear: async (pin: string) => { liberado = pin === '1234'; return liberado; },
-      bloquear: () => { liberado = false; },
+      semPin: () => false,
+      verificar: async (pin: string) => pin === '1234',
+      bloquear: () => undefined,
     };
 
     await TestBed.configureTestingModule({
@@ -64,5 +62,19 @@ describe('Inicio: saldo de hoje escondido com o olhinho', () => {
     await f.whenStable();
     expect(tela.saldoVisivel()).toBe(true);
     expect(texto(f)).toContain('R$ 120,00');
+  });
+
+  it('depois de esconder, o olhinho pede o PIN de novo', async () => {
+    const f = await abrir();
+    const tela = f.componentInstance;
+    await tela.alternarSaldo();
+    tela.pin = '1234';
+    await tela.confirmarPin();
+    expect(tela.saldoVisivel()).toBe(true);
+
+    await tela.alternarSaldo(); // esconde
+    await tela.alternarSaldo(); // tenta mostrar de novo
+    expect(tela.saldoVisivel()).toBe(false);
+    expect(tela.pedindoPin()).toBe(true);
   });
 });

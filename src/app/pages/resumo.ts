@@ -1,7 +1,6 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { LancamentosService } from '../services/lancamentos.service';
-import { PinService } from '../services/pin.service';
 import {
   calcularResumo, dataCurta, despesasPorCategoria, entradasPorForma, FORMA_ROTULO, FORMAS,
   faturamentoPorServico, FiltroForma, filtrarPorForma, formatarMoeda, intervaloPeriodo, Lancamento, lucroPorProduto, Periodo,
@@ -12,12 +11,7 @@ import {
   imports: [RouterLink],
   template: `
     <main class="tela">
-      <div class="topo">
-        <a class="link voltar" routerLink="/inicio">← Voltar</a>
-        @if (pinService.temPin()) {
-          <button type="button" class="acao-texto" (click)="bloquear()">🔒 Bloquear</button>
-        }
-      </div>
+      <a class="link voltar" routerLink="/inicio">← Voltar</a>
       <h1>Resumo do período</h1>
 
       <div class="periodos" role="group" aria-label="Período">
@@ -144,8 +138,6 @@ import {
   styles: [`
     .periodos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 8px; }
     .periodos .selecionada { border-color: #2E7D32; background: #E8F5E9; color: #1B5E20; }
-    .topo { display: flex; justify-content: space-between; align-items: center; }
-    .topo .voltar { margin: 0; }
     .navegacao { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .seta { width: 48px; font-size: 22px; }
     .seta:disabled { opacity: 0.35; cursor: default; }
@@ -159,8 +151,6 @@ import {
 })
 export class Resumo implements OnInit {
   private service = inject(LancamentosService);
-  private router = inject(Router);
-  pinService = inject(PinService);
 
   filtros: { valor: FiltroForma; rotulo: string }[] = [
     { valor: 'todas', rotulo: 'Todas' },
@@ -241,11 +231,6 @@ export class Resumo implements OnInit {
     } finally {
       this.carregando.set(false);
     }
-  }
-
-  bloquear() {
-    this.pinService.bloquear();
-    this.router.navigate(['/inicio']);
   }
 
   descricao(l: Lancamento): string {
