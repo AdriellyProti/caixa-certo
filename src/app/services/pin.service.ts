@@ -1,47 +1,55 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 
-// Quanto tempo o app fica liberado depois de digitar o PIN
-const MINUTOS_LIBERADO = 10;
-const CHAVE = 'caixa-certo-liberado-ate';
-
 // Senha do dono (PIN): esconde o saldo e o resumo do funcionário.
 // O PIN nunca fica no app: quem confere se está certo é o banco (função verificar_pin).
+// Regra: o PIN é pedido TODA VEZ (não fica liberado por um tempo).
 @Injectable({ providedIn: 'root' })
 export class PinService {
   private supabase = inject(SupabaseService);
 
   // null = ainda não consultou o banco
   temPin = signal<boolean | null>(null);
-  private liberadoAte = signal<number>(this.lerValidade());
 
-  // O dono já criou um PIN?
+  // "Passe" de uma entrada só: o PIN certo libera abrir o resumo UMA vez
+  private passe = false;
+
+  // O dono já criou um PIN? (consulta sempre, para pegar um PIN criado em outro aparelho)
   async carregar(): Promise<boolean> {
-    if (this.temPin() !== null) return this.temPin()!;
     const { data, error } = await this.supabase.client.rpc('tem_pin');
     if (error) throw error;
     this.temPin.set(Boolean(data));
     return Boolean(data);
   }
 
-  // Liberado = não tem PIN cadastrado, ou o PIN foi digitado há menos de 10 minutos
-  estaLiberado(): boolean {
-    return this.temPin() === false || Date.now() < this.liberadoAte();
+  // Sem PIN cadastrado, nada fica escondido
+  semPin(): boolean {
+    return this.temPin() === false;
   }
 
-  // Confere o PIN no banco; se estiver certo, libera por 10 minutos
-  async desbloquear(pin: string): Promise<boolean> {
+  // Só confere o PIN (usado no olhinho do saldo)
+  async verificar(pin: string): Promise<boolean> {
     const { data, error } = await this.supabase.client.rpc('verificar_pin', { pin });
     if (error) throw error;
-    if (data === true) {
-      this.salvarValidade(Date.now() + MINUTOS_LIBERADO * 60 * 1000);
-      return true;
-    }
-    return false;
+    return data === true;
+  }
+
+  // Confere o PIN e dá o passe para abrir o resumo uma vez
+  async desbloquear(pin: string): Promise<boolean> {
+    const certo = await this.verificar(pin);
+    this.passe = certo;
+    return certo;
+  }
+
+  // Usado pelo guard: pode entrar? O passe é gasto na hora
+  usarPasse(): boolean {
+    const pode = this.semPin() || this.passe;
+    this.passe = false;
+    return pode;
   }
 
   bloquear() {
-    this.salvarValidade(0);
+    this.passe = false;
   }
 
   // Criar o PIN (pinAtual vazio) ou trocar (precisa do PIN atual)
@@ -53,23 +61,5 @@ export class PinService {
     if (error) throw error;
     this.temPin.set(true);
     this.bloquear();
-  }
-
-  // O prazo fica no sessionStorage: fechou o navegador, bloqueia de novo
-  private lerValidade(): number {
-    try {
-      return Number(sessionStorage.getItem(CHAVE)) || 0;
-    } catch {
-      return 0;
-    }
-  }
-
-  private salvarValidade(ate: number) {
-    this.liberadoAte.set(ate);
-    try {
-      sessionStorage.setItem(CHAVE, String(ate));
-    } catch {
-      // Sem sessionStorage (modo privado): vale só enquanto a tela estiver aberta
-    }
   }
 }
