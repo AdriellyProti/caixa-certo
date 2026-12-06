@@ -19,7 +19,7 @@ export const routes: Routes = [
   { path: 'servicos', loadComponent: () => import('./pages/servicos').then((m) => m.Servicos), canActivate: [authGuard] },
   { path: 'produtos', loadComponent: () => import('./pages/produtos').then((m) => m.Produtos), canActivate: [authGuard] },
   { path: 'contas-fixas', loadComponent: () => import('./pages/contas-fixas').then((m) => m.ContasFixas), canActivate: [authGuard] },
-  { path: 'configuracoes', loadComponent: () => import('./pages/configuracoes').then((m) => m.Configuracoes), canActivate: [authGuard] },
+  { path: 'configuracoes', loadComponent: () => import('./pages/configuracoes').then((m) => m.Configuracoes), canActivate: [authGuard, pinGuard] },
   { path: '', redirectTo: 'inicio', pathMatch: 'full' },
   { path: '**', redirectTo: 'inicio' },
 ];
