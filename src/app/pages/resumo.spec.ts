@@ -65,3 +65,31 @@ describe('Resumo com venda de produto', () => {
     expect(texto).toContain('+ R$ 10,00');
   });
 });
+
+describe('Resumo: filtro por forma de pagamento', () => {
+  it('mostra só os lançamentos e o total do PIX', async () => {
+    const dados: Lancamento[] = [
+      { id: '1', tipo: 'entrada', valor: 50, data: '2026-12-06', forma_pagamento: 'pix', categoria: 'Corte' },
+      { id: '2', tipo: 'entrada', valor: 40, data: '2026-12-06', forma_pagamento: 'debito', categoria: 'Barba' },
+    ];
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [Resumo],
+      providers: [provideRouter([]), { provide: LancamentosService, useValue: { listarEntre: async () => dados } }],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(Resumo);
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    fixture.componentInstance.filtro.set('pix');
+    await fixture.whenStable();
+
+    const texto: string = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+    expect(texto).toContain('só PIX');
+    expect(texto).toContain('Entradas: R$ 50,00');
+    expect(texto).toContain('06/12 · Corte');
+    expect(texto).not.toContain('06/12 · Barba');
+  });
+});

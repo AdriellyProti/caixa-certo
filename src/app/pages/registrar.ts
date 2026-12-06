@@ -4,9 +4,9 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LancamentosService } from '../services/lancamentos.service';
 import { CadastrosService } from '../services/cadastros.service';
 import {
-  categoriasMaisUsadas, converterValor, dataInicial, FORMA_ROTULO, FORMAS,
+  calcularTaxa, categoriasMaisUsadas, converterValor, dataInicial, FORMA_ROTULO, FORMAS,
   FormaPagamento, formatarMoeda, Lancamento, normalizarCategoria, paraISO, Produto, Servico,
-  Tipo, valorParaTexto,
+  Taxas, Tipo, valorParaTexto,
 } from '../utils/financeiro';
 
 @Component({
@@ -83,6 +83,12 @@ import {
           }
         </div>
 
+        @if (taxaPrevista() > 0) {
+          <p class="ajuda" role="status">
+            Taxa da maquininha: {{ moeda(taxaPrevista()) }} · Você recebe: {{ moeda(valorNumero() - taxaPrevista()) }}
+          </p>
+        }
+
         <label for="data">Data</label>
         <input id="data" type="date" name="data" [(ngModel)]="data" />
 
@@ -156,6 +162,7 @@ export class Registrar implements OnInit {
   servicos = signal<Servico[]>([]);
   produtos = signal<Produto[]>([]);
   private recentes = signal<Lancamento[]>([]);
+  private taxas = signal<Taxas>({ taxa_debito: 0, taxa_credito: 0 });
 
   produtoSelecionado = computed(() => this.produtos().find((p) => p.id === this.produtoId()) ?? null);
 
@@ -171,14 +178,16 @@ export class Registrar implements OnInit {
     if (params.get('tipo') === 'saida') this.tipo.set('saida');
 
     try {
-      const [servicos, produtos, recentes] = await Promise.all([
+      const [servicos, produtos, recentes, taxas] = await Promise.all([
         this.cadastros.listarServicos(),
         this.cadastros.listarProdutos(),
         this.service.listarDesde(this.noventaDiasAtras()),
+        this.cadastros.obterTaxas(),
       ]);
       this.servicos.set(servicos);
       this.produtos.set(produtos);
       this.recentes.set(recentes);
+      this.taxas.set(taxas);
     } catch (e) {
       console.error('Erro ao carregar cadastros:', e);
     }
@@ -240,6 +249,16 @@ export class Registrar implements OnInit {
     return Number.isInteger(n) && n > 0 ? n : 0;
   }
 
+  valorNumero(): number {
+    const v = converterValor(this.valorTexto);
+    return v > 0 ? v : 0;
+  }
+
+  taxaPrevista(): number {
+    if (this.tipo() !== 'entrada') return 0;
+    return calcularTaxa(this.valorNumero(), this.forma(), this.taxas());
+  }
+
   mesmaCategoria(nome: string): boolean {
     return normalizarCategoria(this.categoria) === normalizarCategoria(nome);
   }
@@ -296,6 +315,7 @@ export class Registrar implements OnInit {
       data: this.data,
       forma_pagamento: this.forma(),
       categoria: null,
+      taxa: this.tipo() === 'entrada' ? calcularTaxa(valor, this.forma(), this.taxas()) : 0,
       conta_fixa_id: this.contaFixaId,
       servico_id: null,
       produto_id: null,

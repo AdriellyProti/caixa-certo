@@ -31,6 +31,17 @@ Parceiro do projeto: **JP Barber Hair** (Jardim Maracanã, São Paulo/SP).
 
 Para atualizar um banco que já existe, rode `supabase/migracao-002-melhorias.sql` no SQL Editor do Supabase.
 
+## Versão 3
+
+- **RF14** – Nova comanda (substitui o Registrar entrada): nome do cliente, serviço com valor editável e vários produtos
+- **RF15** – Pagamento dividido na comanda (ex.: parte PIX, parte cartão)
+- **RF16** – Senha do dono (PIN): saldo de hoje escondido (olhinho) e resumo protegido
+- **RF17** – Taxa da maquininha (débito e crédito) descontada do resultado
+- **RF18** – Filtro do resumo por forma de pagamento
+
+Para atualizar um banco que já existe, rode `supabase/migracao-003-pin-e-taxas.sql` e depois `supabase/migracao-004-cliente.sql` no SQL Editor do Supabase.
+O PIN é guardado criptografado (bcrypt) e só é conferido pelo banco; o app nunca lê o PIN.
+
 ## Tecnologias
 
 - **Angular 22** (TypeScript): interface e lógica de negócio (services)

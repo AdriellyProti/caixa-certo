@@ -1,8 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from './supabase.service';
-import { ContaFixa, Produto, Servico } from '../utils/financeiro';
+import { ContaFixa, Produto, Servico, Taxas } from '../utils/financeiro';
 
-// Cadastros do negócio: serviços, produtos e contas fixas
+// Cadastros do negócio: serviços, produtos, contas fixas e taxas da maquininha
 // O RLS garante que cada usuário só vê e altera os próprios dados
 @Injectable({ providedIn: 'root' })
 export class CadastrosService {
@@ -86,6 +86,21 @@ export class CadastrosService {
 
   async removerConta(id: string): Promise<void> {
     const { error } = await this.db.from('contas_fixas').update({ ativa: false }).eq('id', id);
+    if (error) throw error;
+  }
+
+  // ---------- Taxas da maquininha ----------
+  async obterTaxas(): Promise<Taxas> {
+    const { data, error } = await this.db
+      .from('usuarios').select('taxa_debito, taxa_credito').single();
+    if (error) throw error;
+    return { taxa_debito: Number(data.taxa_debito), taxa_credito: Number(data.taxa_credito) };
+  }
+
+  async salvarTaxas(taxas: Taxas): Promise<void> {
+    const usuario = await this.supabase.usuarioLogado();
+    if (!usuario) throw new Error('Usuário não está logado');
+    const { error } = await this.db.from('usuarios').update(taxas).eq('id', usuario.id);
     if (error) throw error;
   }
 }
