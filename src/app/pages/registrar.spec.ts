@@ -5,7 +5,7 @@ import { LancamentosService } from '../services/lancamentos.service';
 import { CadastrosService } from '../services/cadastros.service';
 import { Lancamento, Produto } from '../utils/financeiro';
 
-describe('Registrar (integração: tela + regras de produto e serviço)', () => {
+describe('Registrar (integração: tela + regras de produto e taxa)', () => {
   const pomada: Produto = { id: 'p1', nome: 'Pomada', preco_custo: 5, preco_venda: 10, estoque: 8, estoque_minimo: 3 };
   let salvos: Lancamento[];
 
@@ -24,6 +24,7 @@ describe('Registrar (integração: tela + regras de produto e serviço)', () => 
           useValue: {
             listarServicos: async () => [{ id: 's1', nome: 'Corte', preco: 50 }],
             listarProdutos: async () => [pomada],
+            obterTaxas: async () => ({ taxa_debito: 2, taxa_credito: 4 }),
           },
         },
       ],
@@ -54,7 +55,7 @@ describe('Registrar (integração: tela + regras de produto e serviço)', () => 
     });
   });
 
-  it('serviço cadastrado preenche o valor e é salvo com o serviço', async () => {
+  it('entrada no crédito desconta a taxa da maquininha', async () => {
     const fixture = await abrirTela();
     const tela = fixture.componentInstance;
 
@@ -62,6 +63,6 @@ describe('Registrar (integração: tela + regras de produto e serviço)', () => 
     tela.forma.set('credito');
     await tela.salvar();
 
-    expect(salvos[0]).toMatchObject({ valor: 50, forma_pagamento: 'credito', categoria: 'Corte', servico_id: 's1' });
+    expect(salvos[0]).toMatchObject({ valor: 50, taxa: 2, categoria: 'Corte', servico_id: 's1' });
   });
 });

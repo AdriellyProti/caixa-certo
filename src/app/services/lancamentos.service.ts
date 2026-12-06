@@ -3,7 +3,7 @@ import { SupabaseService } from './supabase.service';
 import { Lancamento } from '../utils/financeiro';
 
 const CAMPOS =
-  'id, tipo, valor, data, forma_pagamento, categoria, conta_fixa_id, servico_id, produto_id, quantidade, custo_unitario';
+  'id, tipo, valor, data, forma_pagamento, categoria, taxa, conta_fixa_id, servico_id, produto_id, quantidade, custo_unitario, comanda_id, pagamento_parcial, cliente';
 
 @Injectable({ providedIn: 'root' })
 export class LancamentosService {
@@ -14,6 +14,12 @@ export class LancamentosService {
   // O estoque e o custo da venda são atualizados pelo banco (triggers)
   async registrar(lancamento: Lancamento): Promise<void> {
     const { error } = await this.supabase.client.from('lancamentos').insert(lancamento);
+    if (error) throw error;
+  }
+
+  // Comanda: grava todos os itens de uma vez (se um falhar, nenhum é gravado)
+  async registrarVarios(lancamentos: Lancamento[]): Promise<void> {
+    const { error } = await this.supabase.client.from('lancamentos').insert(lancamentos);
     if (error) throw error;
   }
 

@@ -1,9 +1,10 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { LancamentosService } from '../services/lancamentos.service';
+import { PinService } from '../services/pin.service';
 import {
   calcularResumo, dataCurta, despesasPorCategoria, entradasPorForma, FORMA_ROTULO, FORMAS,
-  faturamentoPorServico, formatarMoeda, intervaloPeriodo, Lancamento, lucroPorProduto, Periodo,
+  faturamentoPorServico, FiltroForma, filtrarPorForma, formatarMoeda, intervaloPeriodo, Lancamento, lucroPorProduto, Periodo,
 } from '../utils/financeiro';
 
 @Component({
@@ -11,7 +12,12 @@ import {
   imports: [RouterLink],
   template: `
     <main class="tela">
-      <a class="link voltar" routerLink="/inicio">← Voltar</a>
+      <div class="topo">
+        <a class="link voltar" routerLink="/inicio">← Voltar</a>
+        @if (pinService.temPin()) {
+          <button type="button" class="acao-texto" (click)="bloquear()">🔒 Bloquear</button>
+        }
+      </div>
       <h1>Resumo do período</h1>
 
       <div class="periodos" role="group" aria-label="Período">
@@ -31,15 +37,29 @@ import {
           aria-label="Próximo período">›</button>
       </div>
 
+      <!-- Filtro por forma de pagamento -->
+      <p class="rotulo">Forma de pagamento</p>
+      <div class="chips" role="group" aria-label="Filtrar por forma de pagamento">
+        @for (f of filtros; track f.valor) {
+          <button type="button" class="chip" [class.selecionada]="filtro() === f.valor"
+            [attr.aria-pressed]="filtro() === f.valor" (click)="filtro.set(f.valor)">
+            {{ filtro() === f.valor ? '✓ ' : '' }}{{ f.rotulo }}
+          </button>
+        }
+      </div>
+
       @if (carregando()) {
         <p>Carregando...</p>
       } @else {
         <section class="card">
-          <p class="card-titulo">Resultado {{ titulo() }}</p>
+          <p class="card-titulo">Resultado {{ titulo() }}{{ rotuloFiltro() }}</p>
           <p class="resultado" [class.positivo]="resumo().resultado > 0" [class.negativo]="resumo().resultado < 0">
             {{ situacao() }} {{ moeda(resumo().resultado) }}
           </p>
           <p class="linha">Entradas: {{ moeda(resumo().entradas) }}</p>
+          @if (resumo().taxas > 0) {
+            <p class="linha">Taxas da maquininha: − {{ moeda(resumo().taxas) }}</p>
+          }
           <p class="linha">Despesas: {{ moeda(resumo().despesas) }}</p>
         </section>
 
@@ -47,7 +67,9 @@ import {
           <section class="card" aria-label="Entradas por forma de pagamento">
             <p class="card-titulo">Fechamento do caixa</p>
             @for (f of formas; track f) {
-              <p class="linha"><span>{{ formaRotulo[f] }}</span><span>{{ moeda(porForma()[f]) }}</span></p>
+              @if (filtro() === 'todas' || filtro() === f) {
+                <p class="linha"><span>{{ formaRotulo[f] }}</span><span>{{ moeda(porForma()[f]) }}</span></p>
+              }
             }
           </section>
         }
@@ -87,14 +109,14 @@ import {
           </section>
         }
 
-        @if (lista().length === 0) {
+        @if (filtrados().length === 0) {
           <p>Nenhum lançamento neste período.</p>
         } @else {
           <h2>Lançamentos</h2>
         }
 
         <ul class="lista">
-          @for (l of lista(); track l.id) {
+          @for (l of filtrados(); track l.id) {
             <li>
               <div>
                 <strong>{{ dataCurta(l.data) }} · {{ descricao(l) }}</strong>
@@ -122,6 +144,8 @@ import {
   styles: [`
     .periodos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 8px; }
     .periodos .selecionada { border-color: #2E7D32; background: #E8F5E9; color: #1B5E20; }
+    .topo { display: flex; justify-content: space-between; align-items: center; }
+    .topo .voltar { margin: 0; }
     .navegacao { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .seta { width: 48px; font-size: 22px; }
     .seta:disabled { opacity: 0.35; cursor: default; }
@@ -135,6 +159,17 @@ import {
 })
 export class Resumo implements OnInit {
   private service = inject(LancamentosService);
+  private router = inject(Router);
+  pinService = inject(PinService);
+
+  filtros: { valor: FiltroForma; rotulo: string }[] = [
+    { valor: 'todas', rotulo: 'Todas' },
+    { valor: 'debito', rotulo: 'Débito' },
+    { valor: 'credito', rotulo: 'Crédito' },
+    { valor: 'pix', rotulo: 'PIX' },
+    { valor: 'dinheiro', rotulo: 'Dinheiro' },
+  ];
+  filtro = signal<FiltroForma>('todas');
 
   periodos: { valor: Periodo; rotulo: string }[] = [
     { valor: 'hoje', rotulo: 'Dia' },
@@ -155,11 +190,18 @@ export class Resumo implements OnInit {
 
   // computed: recalcula sozinho quando a lista muda
   intervalo = computed(() => intervaloPeriodo(this.periodo(), this.deslocamento()));
-  resumo = computed(() => calcularResumo(this.lista()));
-  porForma = computed(() => entradasPorForma(this.lista()));
-  servicos = computed(() => faturamentoPorServico(this.lista()));
-  produtos = computed(() => lucroPorProduto(this.lista()));
-  categorias = computed(() => despesasPorCategoria(this.lista()));
+  rotuloFiltro = computed(() => {
+    const f = this.filtro();
+    return f === 'todas' ? '' : ` · só ${FORMA_ROTULO[f]}`;
+  });
+
+  // Tudo o que aparece na tela usa a lista já filtrada pela forma de pagamento
+  filtrados = computed(() => filtrarPorForma(this.lista(), this.filtro()));
+  resumo = computed(() => calcularResumo(this.filtrados()));
+  porForma = computed(() => entradasPorForma(this.filtrados()));
+  servicos = computed(() => faturamentoPorServico(this.filtrados()));
+  produtos = computed(() => lucroPorProduto(this.filtrados()));
+  categorias = computed(() => despesasPorCategoria(this.filtrados()));
 
   titulo = computed(() => {
     if (this.deslocamento() !== 0) return 'do período';
@@ -201,9 +243,17 @@ export class Resumo implements OnInit {
     }
   }
 
+  bloquear() {
+    this.pinService.bloquear();
+    this.router.navigate(['/inicio']);
+  }
+
   descricao(l: Lancamento): string {
     const nome = l.categoria || (l.tipo === 'entrada' ? 'Entrada' : 'Despesa');
-    return l.produto_id && (l.quantidade ?? 1) > 1 ? `${nome} (${l.quantidade} un.)` : nome;
+    const cliente = l.cliente ? ` · ${l.cliente}` : '';
+    if (l.pagamento_parcial) return `${nome} (parte do pagamento)${cliente}`;
+    const qtd = l.produto_id && (l.quantidade ?? 1) > 1 ? ` (${l.quantidade} un.)` : '';
+    return `${nome}${qtd}${cliente}`;
   }
 
   // Ajuste da validação 1: pede confirmação para evitar exclusão sem querer

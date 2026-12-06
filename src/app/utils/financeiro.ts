@@ -20,7 +20,13 @@ export interface Lancamento {
   data: string; // formato AAAA-MM-DD
   forma_pagamento: FormaPagamento;
   categoria: string | null;
+  taxa?: number; // taxa da maquininha em R$ (só entradas no débito/crédito)
   conta_fixa_id?: string | null;
+  comanda_id?: string | null;
+  cliente?: string | null;
+  // Segunda parte de um item pago com duas formas: soma no valor,
+  // mas não conta a quantidade de novo nem mexe no estoque
+  pagamento_parcial?: boolean;
   servico_id?: string | null;
   produto_id?: string | null;
   quantidade?: number; // unidades vendidas ou compradas (produtos)
@@ -53,9 +59,16 @@ export interface LucroProduto {
 }
 
 export interface Resumo {
-  entradas: number;
+  entradas: number; // valor bruto recebido
+  taxas: number; // descontado pela maquininha
   despesas: number;
   resultado: number; // positivo = lucro, negativo = prejuízo
+}
+
+// Taxas da maquininha, em porcentagem (ex.: 1.99 = 1,99%)
+export interface Taxas {
+  taxa_debito: number;
+  taxa_credito: number;
 }
 
 export interface ContaFixa {
@@ -68,14 +81,16 @@ export interface ContaFixa {
 
 export type SituacaoConta = 'paga' | 'atrasada' | 'vence_hoje' | 'a_vencer';
 
-// RF05 - soma entradas e despesas e calcula o resultado
+// RF05 - soma entradas, taxas e despesas e calcula o resultado
 export function calcularResumo(lancamentos: Lancamento[]): Resumo {
   let entradas = 0;
+  let taxas = 0;
   let despesas = 0;
 
   for (const l of lancamentos) {
     if (l.tipo === 'entrada') {
       entradas += Number(l.valor);
+      taxas += Number(l.taxa ?? 0);
     } else {
       despesas += Number(l.valor);
     }
@@ -83,8 +98,9 @@ export function calcularResumo(lancamentos: Lancamento[]): Resumo {
 
   return {
     entradas: arredondar(entradas),
+    taxas: arredondar(taxas),
     despesas: arredondar(despesas),
-    resultado: arredondar(entradas - despesas),
+    resultado: arredondar(entradas - taxas - despesas),
   };
 }
 
@@ -130,7 +146,7 @@ export function faturamentoPorServico(lancamentos: Lancamento[]): { servico: str
       const servico = normalizarCategoria(l.categoria) ?? 'Sem serviço informado';
       const atual = totais.get(servico) ?? { total: 0, quantidade: 0 };
       atual.total += Number(l.valor);
-      atual.quantidade += 1;
+      if (!l.pagamento_parcial) atual.quantidade += 1;
       totais.set(servico, atual);
     }
   }
@@ -148,7 +164,7 @@ export function lucroPorProduto(lancamentos: Lancamento[]): LucroProduto[] {
   for (const l of lancamentos) {
     if (l.tipo !== 'entrada' || !l.produto_id) continue;
 
-    const quantidade = Number(l.quantidade ?? 1);
+    const quantidade = l.pagamento_parcial ? 0 : Number(l.quantidade ?? 1);
     const atual = totais.get(l.produto_id) ?? {
       produto: l.categoria || 'Produto', quantidade: 0, vendido: 0, custo: 0, lucro: 0,
     };
@@ -171,6 +187,13 @@ export function lucroPorProduto(lancamentos: Lancamento[]): LucroProduto[] {
 // Alerta de estoque: chegou no mínimo (ou abaixo)
 export function estoqueBaixo(produto: Produto): boolean {
   return produto.estoque <= produto.estoque_minimo;
+}
+
+// Taxa da maquininha em R$ para uma entrada
+export function calcularTaxa(valor: number, forma: FormaPagamento, taxas: Taxas): number {
+  const percentual =
+    forma === 'debito' ? taxas.taxa_debito : forma === 'credito' ? taxas.taxa_credito : 0;
+  return arredondar((valor * Number(percentual)) / 100);
 }
 
 // Padroniza a categoria: "  produtos  de   limpeza" -> "Produtos de limpeza"
@@ -284,4 +307,106 @@ export function converterValor(texto: string): number {
 // Mostra um número no formato digitado pelo usuário: 1500.5 -> "1500,50"
 export function valorParaTexto(valor: number): string {
   return Number(valor).toFixed(2).replace('.', ',');
+}
+
+// ================= Filtro por forma de pagamento =================
+
+export type FiltroForma = FormaPagamento | 'todas';
+
+export function filtrarPorForma(lancamentos: Lancamento[], filtro: FiltroForma): Lancamento[] {
+  return filtro === 'todas' ? lancamentos : lancamentos.filter((l) => l.forma_pagamento === filtro);
+}
+
+// ================= Comanda =================
+
+export interface ItemComanda {
+  chave: string; // identificador do item dentro da comanda
+  tipo: 'servico' | 'produto';
+  ref_id: string | null; // id do serviço ou produto cadastrado (null = digitado na hora)
+  nome: string;
+  preco: number; // preço unitário (pode ser editado só nesta comanda)
+  quantidade: number;
+}
+
+export interface PagamentoComanda {
+  forma: FormaPagamento;
+  valor: number;
+}
+
+export function totalItem(item: ItemComanda): number {
+  return arredondar(Number(item.preco) * item.quantidade);
+}
+
+export function totalComanda(itens: ItemComanda[]): number {
+  return arredondar(itens.reduce((soma, i) => soma + totalItem(i), 0));
+}
+
+export function totalPagamentos(pagamentos: PagamentoComanda[]): number {
+  return arredondar(pagamentos.reduce((soma, p) => soma + Number(p.valor || 0), 0));
+}
+
+// Transforma a comanda em lançamentos (um por item).
+// Com pagamento dividido, os itens são pagos na ordem: quando um item fica
+// entre duas formas, ele vira duas linhas, e a segunda é marcada como parcial.
+// Ex.: corte R$ 50 + perfume R$ 100, pagos R$ 80 no PIX e R$ 70 no crédito:
+//   corte  R$ 50 PIX
+//   perfume R$ 30 PIX (1 un., mexe no estoque)
+//   perfume R$ 70 crédito (parcial: não mexe no estoque)
+export function lancamentosDaComanda(
+  itens: ItemComanda[],
+  pagamentos: PagamentoComanda[],
+  data: string,
+  taxas: Taxas,
+  comandaId: string,
+  cliente: string | null = null,
+): Lancamento[] {
+  const totalCentavos = centavos(totalComanda(itens));
+  const pagosCentavos = centavos(totalPagamentos(pagamentos));
+  if (itens.length === 0) throw new Error('A comanda está vazia.');
+  if (pagosCentavos !== totalCentavos) throw new Error('A soma dos pagamentos é diferente do total.');
+
+  // Fila de pagamentos com o quanto ainda falta usar de cada um (em centavos)
+  const fila = pagamentos
+    .filter((p) => Number(p.valor) > 0)
+    .map((p) => ({ forma: p.forma, resta: centavos(p.valor) }));
+
+  const resultado: Lancamento[] = [];
+  let atual = 0;
+
+  for (const item of itens) {
+    let faltaItem = centavos(totalItem(item));
+    let primeiraParte = true;
+
+    while (faltaItem > 0) {
+      const pagamento = fila[atual];
+      const parte = Math.min(faltaItem, pagamento.resta);
+      const valor = parte / 100;
+
+      resultado.push({
+        tipo: 'entrada',
+        valor,
+        data,
+        forma_pagamento: pagamento.forma,
+        categoria: item.nome,
+        taxa: calcularTaxa(valor, pagamento.forma, taxas),
+        servico_id: item.tipo === 'servico' ? item.ref_id : null,
+        produto_id: item.tipo === 'produto' ? item.ref_id : null,
+        quantidade: primeiraParte ? item.quantidade : 1,
+        comanda_id: comandaId,
+        cliente,
+        pagamento_parcial: !primeiraParte,
+      });
+
+      faltaItem -= parte;
+      pagamento.resta -= parte;
+      if (pagamento.resta === 0) atual++;
+      primeiraParte = false;
+    }
+  }
+
+  return resultado;
+}
+
+function centavos(valor: number): number {
+  return Math.round(Number(valor) * 100);
 }
